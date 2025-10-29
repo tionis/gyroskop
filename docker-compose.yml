@@ -31,6 +31,9 @@ services:
       - POSTGRES_USER=gyroskop
       - POSTGRES_PASSWORD=gyroskop123
       - POSTGRES_SSLMODE=disable
+      - METRICS_PORT=9090
+    ports:
+      - "9090:9090"
     depends_on:
       postgres:
         condition: service_healthy

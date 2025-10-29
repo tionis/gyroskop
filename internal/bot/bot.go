@@ -10,6 +10,7 @@ import (
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/tionis/gyroskop/internal/database"
+	"github.com/tionis/gyroskop/internal/metrics"
 )
 
 type Bot struct {
@@ -65,6 +66,8 @@ func (b *Bot) Run() {
 
 // handleMessage verarbeitet eingehende Nachrichten
 func (b *Bot) handleMessage(message *tgbotapi.Message) {
+	metrics.RecordMessage()
+	
 	// Nur Gruppennachrichten verarbeiten
 	if !message.Chat.IsGroup() && !message.Chat.IsSuperGroup() {
 		b.sendMessage(message.Chat.ID, "🥙 Gyroskop funktioniert nur in Gruppen!")
@@ -82,6 +85,8 @@ func (b *Bot) handleMessage(message *tgbotapi.Message) {
 func (b *Bot) handleCommand(message *tgbotapi.Message) {
 	command := message.Command()
 	args := message.CommandArguments()
+
+	metrics.RecordCommand(command)
 
 	switch command {
 	case "start", "help":
@@ -165,8 +170,11 @@ func (b *Bot) handleNewGyroskop(message *tgbotapi.Message, args string) {
 	if err != nil {
 		log.Printf("Fehler beim Erstellen des Gyroskops: %v", err)
 		b.sendMessage(message.Chat.ID, "❌ Fehler beim Erstellen des Gyroskops")
+		metrics.RecordError("create_gyroskop")
 		return
 	}
+
+	metrics.RecordGyroskopCreated()
 
 	b.sendGyroskopMessage(message.Chat.ID, gyroskop, "🥙 *Gyroskop geöffnet!*", message.From)
 }
@@ -244,8 +252,11 @@ func (b *Bot) handleReopenGyroskop(message *tgbotapi.Message, args string) {
 	if err != nil {
 		log.Printf("Fehler beim Wiedereröffnen des Gyroskops: %v", err)
 		b.sendMessage(message.Chat.ID, "❌ Fehler beim Wiedereröffnen des Gyroskops")
+		metrics.RecordError("reopen_gyroskop")
 		return
 	}
+
+	metrics.RecordGyroskopReopened()
 
 	// Update gyroskop data
 	gyroskop.Deadline = deadline
@@ -283,6 +294,9 @@ func (b *Bot) sendGyroskopMessage(chatID int64, gyroskop *database.Gyroskop, tit
 
 	// Add gyroskop to cache
 	b.activeGyroskops[chatID] = gyroskop
+	
+	// Update active gyroskops metric
+	metrics.SetActiveGyroskops(len(b.activeGyroskops))
 
 	// Send message with reaction buttons and save message ID
 	sentMessage := b.sendMessageWithReactions(chatID, text, gyroskop.FoodOptions)
@@ -359,8 +373,11 @@ func (b *Bot) handleCancelOrder(message *tgbotapi.Message) {
 	if err != nil {
 		log.Printf("Error canceling order: %v", err)
 		b.sendMessage(message.Chat.ID, "❌ Error canceling order")
+		metrics.RecordError("cancel_order")
 		return
 	}
+
+	metrics.RecordOrderCanceled()
 
 	userName := b.getUserName(message.From)
 	b.sendMessage(message.Chat.ID, fmt.Sprintf("✅ Bestellung von %s wurde storniert", userName))
@@ -389,8 +406,10 @@ func (b *Bot) handleTextMessage(message *tgbotapi.Message) {
 		err := b.db.RemoveOrder(gyroskop.ID, int64(message.From.ID))
 		if err != nil {
 			log.Printf("Error canceling order: %v", err)
+			metrics.RecordError("cancel_order_text")
 			return
 		}
+		metrics.RecordOrderCanceled()
 		b.sendMessage(message.Chat.ID, fmt.Sprintf("❌ %s hat die Bestellung storniert", userName))
 		// Update the gyroskop message with current orders
 		b.updateGyroskopMessage(gyroskop, message)
@@ -427,8 +446,18 @@ func (b *Bot) handleTextMessage(message *tgbotapi.Message) {
 	if err != nil {
 		log.Printf("Error adding order: %v", err)
 		b.sendMessage(message.Chat.ID, "❌ Fehler beim Bestellen")
+		metrics.RecordError("add_order")
 		return
 	}
+
+	// Record metrics for the order
+	metrics.RecordOrderPlaced()
+	totalItems := 0
+	for option, qty := range quantities {
+		totalItems += qty
+		metrics.RecordFoodOptionOrder(option, qty)
+	}
+	metrics.RecordOrderItems(totalItems)
 
 	// Format response message
 	orderText := b.formatOrderQuantities(quantities, gyroskop.FoodOptions)
@@ -666,6 +695,7 @@ func (b *Bot) handleEndGyroskop(message *tgbotapi.Message) {
 // autoCloseGyroskop automatically closes an expired gyroskop
 func (b *Bot) autoCloseGyroskop(gyroskop *database.Gyroskop) {
 	log.Printf("Auto-closing gyroskop %d for chat %d", gyroskop.ID, gyroskop.ChatID)
+	metrics.RecordGyroskopAutoClosedExpired()
 	b.closeGyroskop(gyroskop)
 }
 
@@ -675,6 +705,7 @@ func (b *Bot) closeGyroskop(gyroskop *database.Gyroskop) {
 	if err != nil {
 		log.Printf("Fehler beim Laden der Bestellungen: %v", err)
 		b.sendMessage(gyroskop.ChatID, "❌ Fehler beim Laden der Bestellungen")
+		metrics.RecordError("load_orders")
 		return
 	}
 
@@ -682,11 +713,30 @@ func (b *Bot) closeGyroskop(gyroskop *database.Gyroskop) {
 	if err != nil {
 		log.Printf("Fehler beim Schließen des Gyroskops: %v", err)
 		b.sendMessage(gyroskop.ChatID, "❌ Fehler beim Schließen des Gyroskops")
+		metrics.RecordError("close_gyroskop")
 		return
 	}
 
+	// Calculate metrics for the closed gyroskop
+	durationMinutes := time.Since(gyroskop.CreatedAt).Minutes()
+	numOrders := len(orders)
+	totalItems := 0
+	uniqueUsers := make(map[int64]bool)
+	
+	for _, order := range orders {
+		uniqueUsers[order.UserID] = true
+		for _, qty := range order.Quantities {
+			totalItems += qty
+		}
+	}
+	
+	metrics.RecordGyroskopClosed(durationMinutes, numOrders, totalItems, len(uniqueUsers))
+
 	// Aus Cache entfernen
 	delete(b.activeGyroskops, gyroskop.ChatID)
+	
+	// Update active gyroskops gauge
+	metrics.SetActiveGyroskops(len(b.activeGyroskops))
 
 	text := "🔒 *Gyroskop beendet!*\n\n" + b.formatOrderSummary(gyroskop, orders)
 	b.sendMessage(gyroskop.ChatID, text)
@@ -694,6 +744,8 @@ func (b *Bot) closeGyroskop(gyroskop *database.Gyroskop) {
 
 // handleCallbackQuery verarbeitet Reactions/Inline-Button Klicks
 func (b *Bot) handleCallbackQuery(query *tgbotapi.CallbackQuery) {
+	metrics.RecordCallback()
+	
 	// Parse Callback Data
 	data := query.Data
 	if !strings.HasPrefix(data, "g") {
@@ -707,9 +759,12 @@ func (b *Bot) handleCallbackQuery(query *tgbotapi.CallbackQuery) {
 
 	// Special case: g0 means cancel
 	if parts == "0" {
+		metrics.RecordButtonClick("cancel")
 		b.handleCancelOrderCallback(query)
 		return
 	}
+
+	metrics.RecordButtonClick("order")
 
 	// Parse format: <index>_<quantity>
 	splitParts := strings.Split(parts, "_")
@@ -772,8 +827,14 @@ func (b *Bot) handleCallbackQuery(query *tgbotapi.CallbackQuery) {
 	if err != nil {
 		log.Printf("Error adding order: %v", err)
 		b.answerCallbackQuery(query.ID, "❌ Fehler beim Bestellen")
+		metrics.RecordError("add_order_callback")
 		return
 	}
+
+	// Record metrics
+	metrics.RecordOrderPlaced()
+	metrics.RecordFoodOptionOrder(selectedOption, quantity)
+	metrics.RecordOrderItems(quantity)
 
 	var responseText string
 	if quantity == 1 {
@@ -807,8 +868,11 @@ func (b *Bot) handleCancelOrderCallback(query *tgbotapi.CallbackQuery) {
 	if err != nil {
 		log.Printf("Error canceling order: %v", err)
 		b.answerCallbackQuery(query.ID, "❌ Fehler beim Stornieren")
+		metrics.RecordError("cancel_order_callback")
 		return
 	}
+
+	metrics.RecordOrderCanceled()
 
 	b.answerCallbackQuery(query.ID, "❌ Bestellung storniert")
 
@@ -1097,6 +1161,7 @@ func (b *Bot) loadActiveGyroskops() {
 	gyroskops, err := b.db.GetAllActiveGyroskops()
 	if err != nil {
 		log.Printf("Error loading active gyroskops: %v", err)
+		metrics.RecordError("load_active_gyroskops")
 		return
 	}
 
@@ -1114,6 +1179,7 @@ func (b *Bot) loadActiveGyroskops() {
 	}
 
 	log.Printf("Bot started - %d active gyroskops loaded", len(b.activeGyroskops))
+	metrics.SetActiveGyroskops(len(b.activeGyroskops))
 }
 
 // backgroundExpiryChecker runs in a background goroutine and checks for expired gyroskops every minute

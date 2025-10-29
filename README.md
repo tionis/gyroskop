@@ -139,6 +139,114 @@ Environment variables:
 | `POSTGRES_USER` | No | `gyroskop` | Database user |
 | `POSTGRES_PASSWORD` | No | `gyroskop` | Database password |
 | `POSTGRES_SSLMODE` | No | `disable` | SSL mode (disable/require/verify-ca/verify-full) |
+| `METRICS_PORT` | No | `9090` | Port for Prometheus metrics endpoint |
+
+## Prometheus Metrics
+
+The bot exposes Prometheus metrics on `/metrics` endpoint (default port: 9090).
+
+📊 **For detailed metrics documentation, see [METRICS.md](METRICS.md)**  
+🚀 **For quick setup guide, see [QUICKSTART_METRICS.md](QUICKSTART_METRICS.md)**
+
+### Available Metrics
+
+**Gyroskop Metrics:**
+- `gyroskop_created_total` - Total number of gyroskops created
+- `gyroskop_closed_total` - Total number of gyroskops closed
+- `gyroskop_auto_closed_expired_total` - Total number of gyroskops automatically closed due to expiration
+- `gyroskop_reopened_total` - Total number of gyroskops reopened
+- `gyroskop_active_count` - Current number of active gyroskops (gauge)
+- `gyroskop_duration_minutes` - Duration of gyroskops in minutes (histogram)
+- `gyroskop_orders_per_session` - Number of orders per gyroskop session (histogram)
+- `gyroskop_items_per_session` - Number of items ordered per gyroskop session (histogram)
+- `gyroskop_unique_users_per_session` - Number of unique users per gyroskop session (histogram)
+
+**Order Metrics:**
+- `gyroskop_orders_placed_total` - Total number of orders placed
+- `gyroskop_orders_canceled_total` - Total number of orders canceled
+- `gyroskop_order_items_total` - Total number of items ordered across all orders
+- `gyroskop_food_option_orders_total{option}` - Total number of orders by food option
+
+**Bot Activity Metrics:**
+- `gyroskop_commands_received_total{command}` - Total number of commands received by type
+- `gyroskop_messages_received_total` - Total number of messages received
+- `gyroskop_callbacks_received_total` - Total number of callback queries received
+- `gyroskop_button_clicks_total{action}` - Total number of button clicks (order/cancel)
+
+**Error Metrics:**
+- `gyroskop_errors_total{type}` - Total number of errors by type
+
+**Chat Metrics:**
+- `gyroskop_unique_chats_total` - Total number of unique chats/groups using the bot (gauge)
+
+### Accessing Metrics
+
+```bash
+# View metrics locally
+curl http://localhost:9090/metrics
+
+# Configure Prometheus to scrape metrics
+# Add to prometheus.yml:
+scrape_configs:
+  - job_name: 'gyroskop-bot'
+    static_configs:
+      - targets: ['localhost:9090']
+```
+
+### Docker Configuration
+
+When running with Docker, expose the metrics port:
+
+```bash
+docker run -d \
+  --name gyroskop-bot \
+  -p 9090:9090 \
+  -e TELEGRAM_BOT_TOKEN=your_token \
+  -e METRICS_PORT=9090 \
+  ...
+  ghcr.io/tionis/gyroskop:latest
+```
+
+In `docker-compose.yml`:
+```yaml
+services:
+  bot:
+    ports:
+      - "9090:9090"
+    environment:
+      METRICS_PORT: 9090
+```
+
+### Complete Monitoring Stack
+
+A complete monitoring setup with Prometheus and Grafana is available:
+
+```bash
+# Copy the monitoring compose file
+cp docker-compose.monitoring.yml docker-compose.yml
+
+# Copy and edit the Prometheus configuration
+cp prometheus.example.yml prometheus.yml
+
+# Start the complete stack
+docker-compose up -d
+
+# Access services:
+# - Bot metrics: http://localhost:9090/metrics
+# - Prometheus UI: http://localhost:9091
+# - Grafana: http://localhost:3000 (admin/admin)
+```
+
+In Grafana:
+1. Add Prometheus data source: `http://prometheus:9090`
+2. Create dashboards to visualize bot metrics
+3. Set up alerts for error rates or inactive bots
+
+Example Grafana queries:
+- Total orders: `rate(gyroskop_orders_placed_total[5m])`
+- Active gyroskops: `gyroskop_active_count`
+- Average order size: `rate(gyroskop_order_items_total[5m]) / rate(gyroskop_orders_placed_total[5m])`
+- Error rate: `rate(gyroskop_errors_total[5m])`
 
 ## Development
 

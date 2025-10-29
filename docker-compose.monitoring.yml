@@ -1,0 +1,86 @@
+version: '3.8'
+
+# Example Docker Compose configuration with Prometheus and Grafana monitoring
+# This file demonstrates how to set up complete monitoring for the Gyroskop bot
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: gyroskop-postgres
+    environment:
+      POSTGRES_DB: gyroskop
+      POSTGRES_USER: gyroskop
+      POSTGRES_PASSWORD: gyroskop123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gyroskop -d gyroskop"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  gyroskop:
+    build: .
+    container_name: gyroskop-bot
+    environment:
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_NAME=gyroskop
+      - POSTGRES_USER=gyroskop
+      - POSTGRES_PASSWORD=gyroskop123
+      - POSTGRES_SSLMODE=disable
+      - METRICS_PORT=9090
+    ports:
+      - "9090:9090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep gyroskop || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: gyroskop-prometheus
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./prometheus.example.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    restart: unless-stopped
+    depends_on:
+      - gyroskop
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: gyroskop-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:

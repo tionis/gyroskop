@@ -1,0 +1,24 @@
+# Example Prometheus configuration for scraping Gyroskop bot metrics
+# Copy this file to prometheus.yml and adjust as needed
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # For local development
+  - job_name: 'gyroskop-bot-local'
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          service: 'gyroskop-bot'
+          environment: 'development'
+
+  # For Docker Compose deployment (use service name)
+  - job_name: 'gyroskop-bot-docker'
+    static_configs:
+      - targets: ['gyroskop:9090']
+        labels:
+          service: 'gyroskop-bot'
+          environment: 'production'
+
