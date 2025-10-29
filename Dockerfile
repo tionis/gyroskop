@@ -17,7 +17,7 @@ RUN go build -o gyroskop main.go
 FROM alpine:latest
 
 # Install runtime dependencies
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata wget
 
 # Create app user
 RUN addgroup -g 1001 appgroup && \
@@ -35,7 +35,7 @@ RUN chown appuser:appgroup /app/gyroskop && \
 # Switch to app user
 USER appuser
 
-# Expose port (if needed for health checks)
-EXPOSE 8080
+# Expose metrics port
+EXPOSE 9090
 
 CMD ["./gyroskop"]
