@@ -31,6 +31,9 @@ The bot now exposes detailed usage metrics via a `/metrics` endpoint that can be
 
 1. **`prometheus.example.yml`** - Example Prometheus scrape configuration
 2. **`docker-compose.monitoring.yml`** - Complete monitoring stack with Prometheus & Grafana
+3. **`grafana/provisioning/datasources/prometheus.yml`** - Provisioned Prometheus data source
+4. **`grafana/provisioning/dashboards/dashboards.yml`** - Provisioned Grafana dashboard provider
+5. **`grafana/dashboards/gyroskop-overview.json`** - Importable example Grafana dashboard
 
 ## Metrics Categories
 
@@ -158,7 +161,11 @@ gyroskop_active_count
 histogram_quantile(0.5, gyroskop_orders_per_session_bucket)
 ```
 
-### Grafana Dashboard Panels
+### Grafana Dashboard
+
+The example dashboard is available at `grafana/dashboards/gyroskop-overview.json`. The monitoring compose stack provisions it automatically in Grafana under `Gyroskop / Gyroskop Overview`.
+
+Dashboard panels include:
 
 1. **Bot Activity Overview**
    - Active gyroskops (gauge)

@@ -238,25 +238,17 @@ services:
 A complete monitoring setup with Prometheus and Grafana is available:
 
 ```bash
-# Copy the monitoring compose file
-cp docker-compose.monitoring.yml docker-compose.yml
-
-# Copy and edit the Prometheus configuration
-cp prometheus.example.yml prometheus.yml
-
 # Start the complete stack
-docker-compose up -d
+docker-compose -f docker-compose.monitoring.yml up -d
 
 # Access services:
 # - Bot metrics: http://localhost:9090/metrics
 # - Prometheus UI: http://localhost:9091
 # - Grafana: http://localhost:3000 (admin/admin)
+# - Dashboard: http://localhost:3000/d/gyroskop-overview
 ```
 
-In Grafana:
-1. Add Prometheus data source: `http://prometheus:9090`
-2. Create dashboards to visualize bot metrics
-3. Set up alerts for error rates or inactive bots
+Grafana is provisioned with the Prometheus data source and the `Gyroskop Overview` dashboard from `grafana/dashboards/gyroskop-overview.json`.
 
 Example Grafana queries:
 - Total orders: `rate(gyroskop_orders_placed_total[5m])`

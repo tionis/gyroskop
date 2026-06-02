@@ -93,18 +93,18 @@ docker-compose -f docker-compose.monitoring.yml up -d
 # - Bot: http://localhost:9090/metrics
 # - Prometheus: http://localhost:9091
 # - Grafana: http://localhost:3000 (admin/admin)
+# - Dashboard: http://localhost:3000/d/gyroskop-overview
 ```
 
 ## Grafana Setup
 
-1. Login to Grafana (http://localhost:3000)
-2. Add Prometheus data source:
-   - URL: `http://prometheus:9090`
-   - Save & Test
-3. Create dashboard with queries:
-   - Active gyroskops: `gyroskop_active_count`
-   - Order rate: `rate(gyroskop_orders_placed_total[5m])`
-   - Popular options: `topk(5, gyroskop_food_option_orders_total)`
+The monitoring compose stack provisions Grafana automatically:
+
+- Prometheus data source: `http://prometheus:9090`
+- Dashboard: `Gyroskop / Gyroskop Overview`
+- Dashboard JSON: `grafana/dashboards/gyroskop-overview.json`
+
+You can still import the dashboard JSON manually in another Grafana instance.
 
 ## Common Issues
 
