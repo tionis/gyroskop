@@ -161,6 +161,7 @@ func TestParseDeadline(t *testing.T) {
 func TestParseGyroskopArgs(t *testing.T) {
 	b := &Bot{}
 	now := time.Now()
+	defaultFoodOptions := []string{"Chicken", "Other Meat", "Vegetarian"}
 
 	tests := []struct {
 		name            string
@@ -175,7 +176,7 @@ func TestParseGyroskopArgs(t *testing.T) {
 			name:        "empty args - all defaults",
 			args:        "",
 			wantName:    "Gyros",
-			wantOptions: []string{"Fleisch", "Vegetarisch"},
+			wantOptions: []string{"Chicken", "Other Meat", "Vegetarian"},
 			wantDeadlineChk: func(deadline time.Time) bool {
 				expected := now.Add(15 * time.Minute)
 				diff := deadline.Sub(expected).Abs()
@@ -188,7 +189,7 @@ func TestParseGyroskopArgs(t *testing.T) {
 			name:        "only time - 30min",
 			args:        "30min",
 			wantName:    "Gyros",
-			wantOptions: []string{"Fleisch", "Vegetarisch"},
+			wantOptions: []string{"Chicken", "Other Meat", "Vegetarian"},
 			wantDeadlineChk: func(deadline time.Time) bool {
 				expected := now.Add(30 * time.Minute)
 				diff := deadline.Sub(expected).Abs()
@@ -201,7 +202,7 @@ func TestParseGyroskopArgs(t *testing.T) {
 			name:        "only time - HH:MM format",
 			args:        "17:00",
 			wantName:    "Gyros",
-			wantOptions: []string{"Fleisch", "Vegetarisch"},
+			wantOptions: []string{"Chicken", "Other Meat", "Vegetarian"},
 			wantDeadlineChk: func(deadline time.Time) bool {
 				berlin, _ := time.LoadLocation("Europe/Berlin")
 				deadlineInBerlin := deadline.In(berlin)
@@ -279,7 +280,7 @@ func TestParseGyroskopArgs(t *testing.T) {
 			name:        "2 hour duration",
 			args:        "2h",
 			wantName:    "Gyros",
-			wantOptions: []string{"Fleisch", "Vegetarisch"},
+			wantOptions: []string{"Chicken", "Other Meat", "Vegetarian"},
 			wantDeadlineChk: func(deadline time.Time) bool {
 				expected := now.Add(2 * time.Hour)
 				diff := deadline.Sub(expected).Abs()
@@ -331,7 +332,7 @@ func TestParseGyroskopArgs(t *testing.T) {
 			name:        "5min duration",
 			args:        "5min",
 			wantName:    "Gyros",
-			wantOptions: []string{"Fleisch", "Vegetarisch"},
+			wantOptions: []string{"Chicken", "Other Meat", "Vegetarian"},
 			wantDeadlineChk: func(deadline time.Time) bool {
 				expected := now.Add(5 * time.Minute)
 				diff := deadline.Sub(expected).Abs()
@@ -383,7 +384,7 @@ func TestParseGyroskopArgs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			deadline, name, options, err := b.parseGyroskopArgs(tt.args)
+			deadline, name, options, err := b.parseGyroskopArgs(tt.args, defaultFoodOptions)
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("parseGyroskopArgs() error = %v, wantErr %v", err, tt.wantErr)
@@ -403,6 +404,38 @@ func TestParseGyroskopArgs(t *testing.T) {
 					tt.description, tt.args, deadline)
 			}
 		})
+	}
+}
+
+func TestParseGyroskopArgs_CustomDefaultOptions(t *testing.T) {
+	b := &Bot{}
+	customDefaults := []string{"Pork", "Tofu"}
+
+	_, name, options, err := b.parseGyroskopArgs("", customDefaults)
+	if err != nil {
+		t.Fatalf("parseGyroskopArgs() error = %v", err)
+	}
+
+	if name != "Gyros" {
+		t.Errorf("parseGyroskopArgs() name = %v, want Gyros", name)
+	}
+
+	if !reflect.DeepEqual(options, customDefaults) {
+		t.Errorf("parseGyroskopArgs() options = %v, want %v", options, customDefaults)
+	}
+
+	options[0] = "Changed"
+	if customDefaults[0] != "Pork" {
+		t.Fatal("parseGyroskopArgs() should not mutate default options")
+	}
+}
+
+func TestParseFoodOptionsList(t *testing.T) {
+	got := parseFoodOptionsList(" Chicken, Other Meat, , Vegetarian ")
+	want := []string{"Chicken", "Other Meat", "Vegetarian"}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseFoodOptionsList() = %v, want %v", got, want)
 	}
 }
 

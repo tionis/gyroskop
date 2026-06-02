@@ -2,9 +2,23 @@ package database
 
 import (
 	"os"
+	"reflect"
 	"testing"
 	"time"
 )
+
+func TestDefaultFoodOptions(t *testing.T) {
+	want := []string{"Chicken", "Other Meat", "Vegetarian"}
+	got := DefaultFoodOptions()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("DefaultFoodOptions() = %v, want %v", got, want)
+	}
+
+	got[0] = "Changed"
+	if DefaultFoodOptions()[0] != "Chicken" {
+		t.Fatal("DefaultFoodOptions() should return a copy")
+	}
+}
 
 func setupTestDB(t *testing.T) *DB {
 	// Set test database environment variables
@@ -24,6 +38,7 @@ func setupTestDB(t *testing.T) *DB {
 	// Clean up any existing test data
 	db.Exec("DELETE FROM orders")
 	db.Exec("DELETE FROM gyroskops")
+	db.Exec("DELETE FROM chat_defaults")
 
 	return db
 }
@@ -37,13 +52,57 @@ func TestDatabaseInit(t *testing.T) {
 
 	// Check if tables exist
 	var count int
-	err := db.QueryRow("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('gyroskops', 'orders')").Scan(&count)
+	err := db.QueryRow("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('gyroskops', 'orders', 'chat_defaults')").Scan(&count)
 	if err != nil {
 		t.Fatalf("Error checking tables: %v", err)
 	}
 
-	if count != 2 {
-		t.Errorf("Expected 2 tables, found: %d", count)
+	if count != 3 {
+		t.Errorf("Expected 3 tables, found: %d", count)
+	}
+}
+
+func TestChatDefaultFoodOptions(t *testing.T) {
+	db := setupTestDB(t)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+
+	chatID := int64(12345)
+	defaultOptions := []string{"Chicken", "Other Meat", "Vegetarian"}
+	customOptions := []string{"Pork", "Tofu"}
+
+	got, err := db.GetChatDefaultFoodOptions(chatID)
+	if err != nil {
+		t.Fatalf("Error getting default food options: %v", err)
+	}
+	if !reflect.DeepEqual(got, defaultOptions) {
+		t.Errorf("Expected global defaults, got: %v", got)
+	}
+
+	if err := db.SetChatDefaultFoodOptions(chatID, 67890, customOptions); err != nil {
+		t.Fatalf("Error setting default food options: %v", err)
+	}
+
+	got, err = db.GetChatDefaultFoodOptions(chatID)
+	if err != nil {
+		t.Fatalf("Error getting custom food options: %v", err)
+	}
+	if !reflect.DeepEqual(got, customOptions) {
+		t.Errorf("Expected custom defaults, got: %v", got)
+	}
+
+	if err := db.ResetChatDefaultFoodOptions(chatID); err != nil {
+		t.Fatalf("Error resetting default food options: %v", err)
+	}
+
+	got, err = db.GetChatDefaultFoodOptions(chatID)
+	if err != nil {
+		t.Fatalf("Error getting reset food options: %v", err)
+	}
+	if !reflect.DeepEqual(got, defaultOptions) {
+		t.Errorf("Expected reset defaults, got: %v", got)
 	}
 }
 

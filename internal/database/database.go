@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 	"github.com/lithammer/fuzzysearch/fuzzy"
 )
+
+var defaultFoodOptions = []string{"Chicken", "Other Meat", "Vegetarian"}
 
 type DB struct {
 	*sql.DB
@@ -37,6 +39,19 @@ type Order struct {
 	LastName   string         `json:"last_name"`
 	Quantities map[string]int `json:"quantities"` // Map of food option to quantity
 	CreatedAt  time.Time      `json:"created_at"`
+}
+
+// DefaultFoodOptions returns a copy of the default food options.
+func DefaultFoodOptions() []string {
+	return append([]string(nil), defaultFoodOptions...)
+}
+
+func defaultFoodOptionsJSON() (string, error) {
+	foodOptionsJSON, err := json.Marshal(defaultFoodOptions)
+	if err != nil {
+		return "", err
+	}
+	return string(foodOptionsJSON), nil
 }
 
 // Init initializes the PostgreSQL database
@@ -79,18 +94,24 @@ func getEnvOrDefault(key, defaultValue string) string {
 
 // createTables creates the necessary tables
 func (db *DB) createTables() error {
-	gyroskopTable := `
+	defaultOptionsJSON, err := defaultFoodOptionsJSON()
+	if err != nil {
+		return err
+	}
+	defaultOptionsLiteral := pq.QuoteLiteral(defaultOptionsJSON)
+
+	gyroskopTable := fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS gyroskops (
 		id SERIAL PRIMARY KEY,
 		chat_id BIGINT NOT NULL,
 		created_by BIGINT NOT NULL,
 		message_id INTEGER DEFAULT 0,
 		name TEXT NOT NULL DEFAULT 'Gyros',
-		food_options JSONB NOT NULL DEFAULT '["Fleisch", "Vegetarisch"]'::jsonb,
+		food_options JSONB NOT NULL DEFAULT %s::jsonb,
 		deadline TIMESTAMP NOT NULL,
 		is_open BOOLEAN NOT NULL DEFAULT true,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-	);`
+	);`, defaultOptionsLiteral)
 
 	ordersTable := `
 	CREATE TABLE IF NOT EXISTS orders (
@@ -106,11 +127,37 @@ func (db *DB) createTables() error {
 		UNIQUE(gyroskop_id, user_id)
 	);`
 
+	chatDefaultsTable := fmt.Sprintf(`
+	CREATE TABLE IF NOT EXISTS chat_defaults (
+		chat_id BIGINT PRIMARY KEY,
+		food_options JSONB NOT NULL DEFAULT %s::jsonb,
+		updated_by BIGINT NOT NULL,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);`, defaultOptionsLiteral)
+
 	if _, err := db.Exec(gyroskopTable); err != nil {
 		return err
 	}
 
+	if _, err := db.Exec(fmt.Sprintf(
+		"ALTER TABLE gyroskops ALTER COLUMN food_options SET DEFAULT %s::jsonb",
+		defaultOptionsLiteral,
+	)); err != nil {
+		return err
+	}
+
 	if _, err := db.Exec(ordersTable); err != nil {
+		return err
+	}
+
+	if _, err := db.Exec(chatDefaultsTable); err != nil {
+		return err
+	}
+
+	if _, err := db.Exec(fmt.Sprintf(
+		"ALTER TABLE chat_defaults ALTER COLUMN food_options SET DEFAULT %s::jsonb",
+		defaultOptionsLiteral,
+	)); err != nil {
 		return err
 	}
 
@@ -121,7 +168,7 @@ func (db *DB) createTables() error {
 func (db *DB) CreateGyroskop(chatID, createdBy int64, name string, foodOptions []string, deadline time.Time) (*Gyroskop, error) {
 	// Default food options if none provided
 	if len(foodOptions) == 0 {
-		foodOptions = []string{"Fleisch", "Vegetarisch"}
+		foodOptions = DefaultFoodOptions()
 	}
 
 	// Default name if none provided
@@ -155,6 +202,63 @@ func (db *DB) CreateGyroskop(chatID, createdBy int64, name string, foodOptions [
 		IsOpen:      true,
 		CreatedAt:   time.Now(),
 	}, nil
+}
+
+// GetChatDefaultFoodOptions returns configured food options for a chat or the global defaults.
+func (db *DB) GetChatDefaultFoodOptions(chatID int64) ([]string, error) {
+	row := db.QueryRow(`
+		SELECT food_options FROM chat_defaults WHERE chat_id = $1`,
+		chatID,
+	)
+
+	var foodOptionsJSON []byte
+	if err := row.Scan(&foodOptionsJSON); err != nil {
+		if err == sql.ErrNoRows {
+			return DefaultFoodOptions(), nil
+		}
+		return nil, err
+	}
+
+	var foodOptions []string
+	if err := json.Unmarshal(foodOptionsJSON, &foodOptions); err != nil {
+		return nil, err
+	}
+
+	if len(foodOptions) == 0 {
+		return DefaultFoodOptions(), nil
+	}
+
+	return foodOptions, nil
+}
+
+// SetChatDefaultFoodOptions stores default food options for a chat.
+func (db *DB) SetChatDefaultFoodOptions(chatID, updatedBy int64, foodOptions []string) error {
+	if len(foodOptions) == 0 {
+		return db.ResetChatDefaultFoodOptions(chatID)
+	}
+
+	foodOptionsJSON, err := json.Marshal(foodOptions)
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO chat_defaults (chat_id, food_options, updated_by, updated_at)
+		VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+		ON CONFLICT (chat_id)
+		DO UPDATE SET
+			food_options = EXCLUDED.food_options,
+			updated_by = EXCLUDED.updated_by,
+			updated_at = CURRENT_TIMESTAMP`,
+		chatID, foodOptionsJSON, updatedBy,
+	)
+	return err
+}
+
+// ResetChatDefaultFoodOptions removes the chat-specific default food options.
+func (db *DB) ResetChatDefaultFoodOptions(chatID int64) error {
+	_, err := db.Exec(`DELETE FROM chat_defaults WHERE chat_id = $1`, chatID)
+	return err
 }
 
 // UpdateGyroskopMessageID updates the message ID for a gyroskop

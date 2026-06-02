@@ -92,7 +92,7 @@ The bot now exposes detailed usage metrics via a `/metrics` endpoint that can be
 
 - **`gyroskop_food_option_orders_total{option}`** (Counter with labels)
   - Orders by food option type
-  - Label: `option` (e.g., "Fleisch", "Vegetarisch", "Pizza")
+  - Label: `option` (e.g., "Chicken", "Other Meat", "Vegetarian")
   - Incremented with quantity on each order
 
 ### Bot Activity Metrics

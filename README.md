@@ -26,16 +26,31 @@ Commands use comma-separated syntax:
 
 All parameters are optional. Time and name must be separated by commas.
 
+Group defaults use comma-separated options:
+```
+/default [option1], [option2], ...
+```
+
 ### Creating Orders
 
 ```
-/gyroskop                                    # Default: Gyros for 15min
-/gyroskop 30min                              # Custom duration
-/gyroskop 17:00                              # Until specific time (Berlin timezone)
-/gyroskop Pizza, Margherita, Salami          # Custom food type
-/gyroskop 17:00, Burger, Beef, Chicken       # Full customization
-/gyroskop 10min, Döner, Fleisch, Vegetarisch # 10 minutes with custom options
+/gyroskop                                             # Default: Gyros for 15min
+/gyroskop 30min                                       # Custom duration
+/gyroskop 17:00                                       # Until specific time (Berlin timezone)
+/gyroskop Pizza, Margherita, Salami                   # Custom food type
+/gyroskop 17:00, Burger, Chicken, Other Meat          # Full customization
+/gyroskop 10min, Döner, Fleisch, Vegetarisch          # 10 minutes with custom options
 ```
+
+### Group Defaults
+
+```
+/default                                             # Show this group's default options
+/default Chicken, Other Meat, Vegetarian             # Set this group's default options
+/default reset                                       # Reset to the bot-wide default options
+```
+
+When no custom options are provided, `/gyroskop` uses the group's configured defaults.
 
 Time formats supported:
 - Duration: `30min`, `1h`, `2h`, `45min`
@@ -46,10 +61,10 @@ Time formats supported:
 
 Place orders via text with fuzzy matching:
 ```
-2 fleisch              # Orders 2x Fleisch
-3 veggie               # Orders 3x Vegetarisch
-2 meat, 3 veggie       # Multiple items in one line
-2 fl                   # Prefix matching works
+2 chicken              # Orders 2x Chicken
+3 vegetarian           # Orders 3x Vegetarian
+2 meat, 3 veg          # Multiple items in one line
+2 ch                   # Prefix matching works
 ```
 
 Or use inline buttons for quantities 1-5.
@@ -60,6 +75,7 @@ Or use inline buttons for quantities 1-5.
 /status                           # Show current orders
 /ende                             # Close order early (creator only)
 /stornieren                       # Cancel your order
+/default                          # Show or configure group defaults
 /gyroskop (as reply)              # Reopen or modify existing order
 ```
 

@@ -45,8 +45,8 @@ gyroskop_order_items_total 356
 
 # HELP gyroskop_food_option_orders_total Total number of orders by food option
 # TYPE gyroskop_food_option_orders_total counter
-gyroskop_food_option_orders_total{option="Fleisch"} 245
-gyroskop_food_option_orders_total{option="Vegetarisch"} 111
+gyroskop_food_option_orders_total{option="Chicken"} 245
+gyroskop_food_option_orders_total{option="Vegetarian"} 111
 
 # HELP gyroskop_commands_received_total Total number of commands received by type
 # TYPE gyroskop_commands_received_total counter

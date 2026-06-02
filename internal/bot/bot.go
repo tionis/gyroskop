@@ -67,7 +67,7 @@ func (b *Bot) Run() {
 // handleMessage verarbeitet eingehende Nachrichten
 func (b *Bot) handleMessage(message *tgbotapi.Message) {
 	metrics.RecordMessage()
-	
+
 	// Nur Gruppennachrichten verarbeiten
 	if !message.Chat.IsGroup() && !message.Chat.IsSuperGroup() {
 		b.sendMessage(message.Chat.ID, "🥙 Gyroskop funktioniert nur in Gruppen!")
@@ -93,6 +93,8 @@ func (b *Bot) handleCommand(message *tgbotapi.Message) {
 		b.handleHelp(message)
 	case "gyroskop":
 		b.handleNewGyroskop(message, args)
+	case "default", "standard", "gyroskop_default":
+		b.handleDefaultFoodOptions(message, args)
 	case "status":
 		b.handleStatus(message)
 	case "ende":
@@ -107,13 +109,16 @@ func (b *Bot) handleHelp(message *tgbotapi.Message) {
 	helpText := `🥙 *Gyroskop Bot - Essensbestellungen koordinieren*
 
 *Befehle:*
-/gyroskop - Neues Gyroskop für 15 Minuten öffnen (Standard: Gyros mit Fleisch und Vegetarisch)
+/gyroskop - Neues Gyroskop für 15 Minuten öffnen (Standard: Gyros mit Chicken, Other Meat und Vegetarian)
 /gyroskop HH:MM - Neues Gyroskop bis zur angegebenen Uhrzeit öffnen
 /gyroskop 30min - Neues Gyroskop für 30 Minuten öffnen
 /gyroskop Pizza, Margherita, Salami, Hawaii - Pizza-Gyroskop mit eigenen Optionen
-/gyroskop 17:00, Burger, Beef, Chicken, Veggie - Burger-Gyroskop bis 17:00 Uhr
+/gyroskop 17:00, Burger, Chicken, Other Meat, Vegetarian - Burger-Gyroskop bis 17:00 Uhr
 /gyroskop 10min, Döner, Fleisch, Vegetarisch, Dürüm - Döner-Gyroskop für 10min mit 3 Optionen
 /gyroskop (als Antwort) - Gyroskop wiedereröffnen oder Optionen ändern
+/default - Standardoptionen dieser Gruppe anzeigen
+/default Chicken, Other Meat, Vegetarian - Standardoptionen dieser Gruppe setzen
+/default reset - Gruppenstandard zurücksetzen
 /status - Aktuellen Status anzeigen
 /ende - Gyroskop beenden (nur Ersteller)
 /stornieren - Eigene Bestellung stornieren
@@ -124,22 +129,73 @@ func (b *Bot) handleHelp(message *tgbotapi.Message) {
 
 *Bestellen:*
 📱 *Buttons:* Nutze die Buttons 1️⃣-5️⃣ unter jeder Option
-💬 *Text:* Schreibe einfach die Anzahl und Option (z.B. "2 fleisch" oder "3 veggie")
+💬 *Text:* Schreibe einfach die Anzahl und Option (z.B. "2 chicken" oder "3 vegetarian")
    - Eine Zeile pro Option, oder alles in einer Zeile
-   - Fuzzy Matching: "fleisch", "meat", "fl" funktionieren alle
+   - Fuzzy Matching: "chicken", "meat", "veg" funktionieren alle
 ❌ *Stornieren:* Schreibe "0" oder nutze den ❌ Stornieren Button
 
 *Beispiele:*
 /gyroskop - Standard Gyros für 15min
+/default Chicken, Other Meat, Vegetarian - Gruppenstandard setzen
 /gyroskop 30min - Gyros für 30min
 /gyroskop Pizza, Margherita, Salami - Pizza-Gyroskop mit 3 Optionen
 /gyroskop 10min, Döner, Fleisch, Vegetarisch - Döner für 10min mit 2 Optionen
-2 fleisch - Bestellt 2x Fleisch
-3 veggie - Bestellt 3x Vegetarisch
-2 meat, 3 veggie - Bestellt 2x Fleisch und 3x Vegetarisch (mehrere in einer Zeile)
+2 chicken - Bestellt 2x Chicken
+3 vegetarian - Bestellt 3x Vegetarian
+2 meat, 3 veg - Bestellt 2x Other Meat und 3x Vegetarian (mehrere in einer Zeile)
 0 - Storniert die komplette Bestellung`
 
 	b.sendMessage(message.Chat.ID, helpText)
+}
+
+// handleDefaultFoodOptions shows, sets, or resets group-specific default food options.
+func (b *Bot) handleDefaultFoodOptions(message *tgbotapi.Message, args string) {
+	args = strings.TrimSpace(args)
+
+	if args == "" {
+		foodOptions, err := b.db.GetChatDefaultFoodOptions(message.Chat.ID)
+		if err != nil {
+			log.Printf("Fehler beim Laden der Standardoptionen: %v", err)
+			b.sendMessage(message.Chat.ID, "❌ Fehler beim Laden der Standardoptionen")
+			metrics.RecordError("load_chat_defaults")
+			return
+		}
+
+		b.sendMessage(message.Chat.ID, fmt.Sprintf("ℹ️ Standardoptionen für diese Gruppe: %s", strings.Join(foodOptions, ", ")))
+		return
+	}
+
+	if strings.EqualFold(args, "reset") {
+		if err := b.db.ResetChatDefaultFoodOptions(message.Chat.ID); err != nil {
+			log.Printf("Fehler beim Zurücksetzen der Standardoptionen: %v", err)
+			b.sendMessage(message.Chat.ID, "❌ Fehler beim Zurücksetzen der Standardoptionen")
+			metrics.RecordError("reset_chat_defaults")
+			return
+		}
+
+		b.sendMessage(message.Chat.ID, fmt.Sprintf("✅ Standardoptionen zurückgesetzt: %s", strings.Join(database.DefaultFoodOptions(), ", ")))
+		return
+	}
+
+	foodOptions := parseFoodOptionsList(args)
+	if len(foodOptions) == 0 {
+		b.sendMessage(message.Chat.ID, "⚠️ Ungültiges Format. Verwende: /default Option1, Option2, ...")
+		return
+	}
+
+	updatedBy := int64(0)
+	if message.From != nil {
+		updatedBy = int64(message.From.ID)
+	}
+
+	if err := b.db.SetChatDefaultFoodOptions(message.Chat.ID, updatedBy, foodOptions); err != nil {
+		log.Printf("Fehler beim Speichern der Standardoptionen: %v", err)
+		b.sendMessage(message.Chat.ID, "❌ Fehler beim Speichern der Standardoptionen")
+		metrics.RecordError("set_chat_defaults")
+		return
+	}
+
+	b.sendMessage(message.Chat.ID, fmt.Sprintf("✅ Standardoptionen für diese Gruppe gespeichert: %s", strings.Join(foodOptions, ", ")))
 }
 
 // handleNewGyroskop creates a new gyroskop or reopens an existing one
@@ -158,8 +214,16 @@ func (b *Bot) handleNewGyroskop(message *tgbotapi.Message, args string) {
 		return
 	}
 
+	defaultFoodOptions, err := b.db.GetChatDefaultFoodOptions(message.Chat.ID)
+	if err != nil {
+		log.Printf("Fehler beim Laden der Standardoptionen: %v", err)
+		b.sendMessage(message.Chat.ID, "❌ Fehler beim Laden der Standardoptionen")
+		metrics.RecordError("load_chat_defaults")
+		return
+	}
+
 	// Parse deadline and food options from args
-	deadline, name, foodOptions, err := b.parseGyroskopArgs(args)
+	deadline, name, foodOptions, err := b.parseGyroskopArgs(args, defaultFoodOptions)
 	if err != nil {
 		b.sendMessage(message.Chat.ID, "⚠️ Ungültiges Format. Verwende: /gyroskop [Zeit], Name, Option1, Option2, ...")
 		return
@@ -197,8 +261,16 @@ func (b *Bot) handleReopenGyroskop(message *tgbotapi.Message, args string) {
 		return
 	}
 
+	defaultFoodOptions, err := b.db.GetChatDefaultFoodOptions(message.Chat.ID)
+	if err != nil {
+		log.Printf("Fehler beim Laden der Standardoptionen: %v", err)
+		b.sendMessage(message.Chat.ID, "❌ Fehler beim Laden der Standardoptionen")
+		metrics.RecordError("load_chat_defaults")
+		return
+	}
+
 	// Parse new deadline and options
-	deadline, name, foodOptions, err := b.parseGyroskopArgs(args)
+	deadline, name, foodOptions, err := b.parseGyroskopArgs(args, defaultFoodOptions)
 	if err != nil {
 		b.sendMessage(message.Chat.ID, "⚠️ Ungültiges Format. Verwende: /gyroskop [Zeit], Name, Option1, Option2, ...")
 		return
@@ -294,7 +366,7 @@ func (b *Bot) sendGyroskopMessage(chatID int64, gyroskop *database.Gyroskop, tit
 
 	// Add gyroskop to cache
 	b.activeGyroskops[chatID] = gyroskop
-	
+
 	// Update active gyroskops metric
 	metrics.SetActiveGyroskops(len(b.activeGyroskops))
 
@@ -611,21 +683,36 @@ func (b *Bot) parseDeadline(input string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("invalid format")
 }
 
+func parseFoodOptionsList(input string) []string {
+	parts := strings.Split(input, ",")
+	foodOptions := make([]string, 0, len(parts))
+	for _, part := range parts {
+		option := strings.TrimSpace(part)
+		if option != "" {
+			foodOptions = append(foodOptions, option)
+		}
+	}
+	return foodOptions
+}
+
 // parseGyroskopArgs parses the gyroskop command arguments
 // Format (comma-separated): [time], [name], option1, option2, ...
 // Examples:
 //
-//	/gyroskop -> default (15min, "Gyros", ["Fleisch", "Vegetarisch"])
+//	/gyroskop -> default (15min, "Gyros", ["Chicken", "Other Meat", "Vegetarian"])
 //	/gyroskop 17:00 -> until 17:00, default name and options
 //	/gyroskop Pizza, Margherita, Salami, Hawaii -> default time (15min), Pizza with 3 options
 //	/gyroskop 30min, Burger, Beef, Chicken, Veggie -> 30min, Burger with 3 options
 //	/gyroskop 10min, Döner, Fleisch, Vegetarisch, Dürüm -> 10min, Döner with 3 options
-func (b *Bot) parseGyroskopArgs(args string) (time.Time, string, []string, error) {
+func (b *Bot) parseGyroskopArgs(args string, defaultFoodOptions []string) (time.Time, string, []string, error) {
 	args = strings.TrimSpace(args)
+	if len(defaultFoodOptions) == 0 {
+		defaultFoodOptions = database.DefaultFoodOptions()
+	}
 
 	// Default values
 	name := "Gyros"
-	foodOptions := []string{"Fleisch", "Vegetarisch"}
+	foodOptions := append([]string(nil), defaultFoodOptions...)
 	deadline := time.Now().Add(15 * time.Minute)
 
 	// If no args, return defaults
@@ -658,16 +745,8 @@ func (b *Bot) parseGyroskopArgs(args string) (time.Time, string, []string, error
 
 		// Remaining parts are food options
 		if len(parts) > startIdx {
-			foodOptions = parts[startIdx:]
-			// Filter out empty strings
-			filtered := make([]string, 0, len(foodOptions))
-			for _, opt := range foodOptions {
-				if opt != "" {
-					filtered = append(filtered, opt)
-				}
-			}
-			if len(filtered) > 0 {
-				foodOptions = filtered
+			if parsedFoodOptions := parseFoodOptionsList(strings.Join(parts[startIdx:], ",")); len(parsedFoodOptions) > 0 {
+				foodOptions = parsedFoodOptions
 			}
 		}
 	}
@@ -722,19 +801,19 @@ func (b *Bot) closeGyroskop(gyroskop *database.Gyroskop) {
 	numOrders := len(orders)
 	totalItems := 0
 	uniqueUsers := make(map[int64]bool)
-	
+
 	for _, order := range orders {
 		uniqueUsers[order.UserID] = true
 		for _, qty := range order.Quantities {
 			totalItems += qty
 		}
 	}
-	
+
 	metrics.RecordGyroskopClosed(durationMinutes, numOrders, totalItems, len(uniqueUsers))
 
 	// Aus Cache entfernen
 	delete(b.activeGyroskops, gyroskop.ChatID)
-	
+
 	// Update active gyroskops gauge
 	metrics.SetActiveGyroskops(len(b.activeGyroskops))
 
@@ -745,7 +824,7 @@ func (b *Bot) closeGyroskop(gyroskop *database.Gyroskop) {
 // handleCallbackQuery verarbeitet Reactions/Inline-Button Klicks
 func (b *Bot) handleCallbackQuery(query *tgbotapi.CallbackQuery) {
 	metrics.RecordCallback()
-	
+
 	// Parse Callback Data
 	data := query.Data
 	if !strings.HasPrefix(data, "g") {
