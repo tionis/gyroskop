@@ -11,7 +11,7 @@ A Telegram bot for coordinating food orders in groups with time-based ordering.
 - Custom food types with arbitrary options (Pizza, Gyros, Burger, etc.)
 - Fuzzy matching for natural language orders
 - Inline button support for quick ordering
-- PostgreSQL storage
+- Embedded SQLite storage
 - Group-only operation
 - Automatic summary at deadline
 
@@ -89,7 +89,7 @@ Or use inline buttons for quantities 1-5.
 ### Prerequisites
 
 1. **Telegram Bot Token**: Create a bot via [@BotFather](https://t.me/botfather) on Telegram
-2. **PostgreSQL Database**: Version 12 or higher
+2. **Persistent storage** for the embedded SQLite database
 
 ### Docker
 
@@ -99,12 +99,8 @@ docker pull ghcr.io/tionis/gyroskop:latest
 docker run -d \
   --name gyroskop-bot \
   -e TELEGRAM_BOT_TOKEN=your_token \
-  -e POSTGRES_HOST=your_postgres_host \
-  -e POSTGRES_PORT=5432 \
-  -e POSTGRES_DB=gyroskop \
-  -e POSTGRES_USER=gyroskop \
-  -e POSTGRES_PASSWORD=your_password \
-  -e POSTGRES_SSLMODE=require \
+  -e DATABASE_PATH=/data/gyroskop.db \
+  -v gyroskop-data:/data \
   ghcr.io/tionis/gyroskop:latest
 ```
 
@@ -116,7 +112,7 @@ cp .env.example .env
 
 # Edit .env with your configuration
 # - Get bot token from @BotFather
-# - Configure PostgreSQL settings
+# - Optionally choose a persistent SQLite database path
 
 # Start bot and database
 docker-compose up -d
@@ -130,12 +126,7 @@ cd gyroskop
 
 # Set environment variables
 export TELEGRAM_BOT_TOKEN=your_token
-export POSTGRES_HOST=localhost
-export POSTGRES_PORT=5432
-export POSTGRES_DB=gyroskop
-export POSTGRES_USER=gyroskop
-export POSTGRES_PASSWORD=your_password
-export POSTGRES_SSLMODE=disable
+export DATABASE_PATH="$PWD/gyroskop.db"
 
 # Build and run
 go build -o gyroskop-bot ./main.go
@@ -149,12 +140,7 @@ Environment variables:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `TELEGRAM_BOT_TOKEN` | Yes | - | Telegram bot token |
-| `POSTGRES_HOST` | No | `localhost` | PostgreSQL host |
-| `POSTGRES_PORT` | No | `5432` | PostgreSQL port |
-| `POSTGRES_DB` | No | `gyroskop` | Database name |
-| `POSTGRES_USER` | No | `gyroskop` | Database user |
-| `POSTGRES_PASSWORD` | No | `gyroskop` | Database password |
-| `POSTGRES_SSLMODE` | No | `disable` | SSL mode (disable/require/verify-ca/verify-full) |
+| `DATABASE_PATH` | No | `/data/gyroskop.db` | SQLite database path |
 | `METRICS_PORT` | No | `9090` | Port for Prometheus metrics endpoint |
 
 ## Prometheus Metrics
@@ -259,25 +245,13 @@ Example Grafana queries:
 ## Development
 
 Requirements:
-- Go 1.21+
-- PostgreSQL 12+
+- Go 1.24+
 
 ### Database Setup
 
-Option 1 - Using provided script:
-```bash
-sudo -u postgres psql -f setup.sql
-```
-
-Option 2 - Manual setup:
-```bash
-sudo -u postgres createdb gyroskop
-sudo -u postgres createuser gyroskop
-sudo -u postgres psql -c "ALTER USER gyroskop PASSWORD 'your_password';"
-sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE gyroskop TO gyroskop;"
-```
-
-Tables are created automatically by the bot on first run.
+Set `DATABASE_PATH` to a writable persistent path. The database and tables are
+created automatically on first run. SQLite uses WAL mode, foreign-key
+enforcement, and a busy timeout suitable for the bot's single-process workload.
 
 ### Running Tests
 
@@ -297,12 +271,7 @@ go test ./internal/bot/... -v
 ```bash
 # Set environment variables
 export TELEGRAM_BOT_TOKEN=your_token
-export POSTGRES_HOST=localhost
-export POSTGRES_PORT=5432
-export POSTGRES_DB=gyroskop
-export POSTGRES_USER=gyroskop
-export POSTGRES_PASSWORD=your_password
-export POSTGRES_SSLMODE=disable
+export DATABASE_PATH="$PWD/gyroskop.db"
 
 # Run the bot
 go run main.go

@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/lib/pq"
 	"github.com/lithammer/fuzzysearch/fuzzy"
+	_ "github.com/mattn/go-sqlite3"
 )
 
 var defaultFoodOptions = []string{"Chicken", "Other Meat", "Vegetarian"}
@@ -54,30 +55,31 @@ func defaultFoodOptionsJSON() (string, error) {
 	return string(foodOptionsJSON), nil
 }
 
-// Init initializes the PostgreSQL database
+// Init initializes the embedded SQLite database.
 func Init() (*DB, error) {
-	// Get database connection info from environment variables
-	host := getEnvOrDefault("POSTGRES_HOST", "localhost")
-	port := getEnvOrDefault("POSTGRES_PORT", "5432")
-	user := getEnvOrDefault("POSTGRES_USER", "gyroskop")
-	password := getEnvOrDefault("POSTGRES_PASSWORD", "password")
-	dbname := getEnvOrDefault("POSTGRES_DB", "gyroskop")
-	sslmode := getEnvOrDefault("POSTGRES_SSLMODE", "disable")
+	databasePath := getEnvOrDefault("DATABASE_PATH", "/data/gyroskop.db")
+	if err := os.MkdirAll(filepath.Dir(databasePath), 0o750); err != nil {
+		return nil, fmt.Errorf("create database directory: %w", err)
+	}
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		host, port, user, password, dbname, sslmode)
-
-	db, err := sql.Open("postgres", dsn)
+	dsn := fmt.Sprintf(
+		"file:%s?_busy_timeout=5000&_foreign_keys=on&_journal_mode=WAL",
+		databasePath,
+	)
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 
 	if err := db.Ping(); err != nil {
+		db.Close()
 		return nil, err
 	}
 
 	dbWrapper := &DB{db}
 	if err := dbWrapper.createTables(); err != nil {
+		db.Close()
 		return nil, err
 	}
 
@@ -98,51 +100,42 @@ func (db *DB) createTables() error {
 	if err != nil {
 		return err
 	}
-	defaultOptionsLiteral := pq.QuoteLiteral(defaultOptionsJSON)
-
 	gyroskopTable := fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS gyroskops (
-		id SERIAL PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		chat_id BIGINT NOT NULL,
 		created_by BIGINT NOT NULL,
 		message_id INTEGER DEFAULT 0,
 		name TEXT NOT NULL DEFAULT 'Gyros',
-		food_options JSONB NOT NULL DEFAULT %s::jsonb,
-		deadline TIMESTAMP NOT NULL,
-		is_open BOOLEAN NOT NULL DEFAULT true,
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-	);`, defaultOptionsLiteral)
+		food_options TEXT NOT NULL DEFAULT '%s',
+		deadline DATETIME NOT NULL,
+		is_open BOOLEAN NOT NULL DEFAULT 1,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);`, strings.ReplaceAll(defaultOptionsJSON, "'", "''"))
 
 	ordersTable := `
 	CREATE TABLE IF NOT EXISTS orders (
-		id SERIAL PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		gyroskop_id INTEGER NOT NULL,
 		user_id BIGINT NOT NULL,
 		username TEXT,
 		first_name TEXT,
 		last_name TEXT,
-		quantities JSONB NOT NULL DEFAULT '{}'::jsonb,
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (gyroskop_id) REFERENCES gyroskops (id),
+		quantities TEXT NOT NULL DEFAULT '{}',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (gyroskop_id) REFERENCES gyroskops (id) ON DELETE CASCADE,
 		UNIQUE(gyroskop_id, user_id)
 	);`
 
 	chatDefaultsTable := fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS chat_defaults (
 		chat_id BIGINT PRIMARY KEY,
-		food_options JSONB NOT NULL DEFAULT %s::jsonb,
+		food_options TEXT NOT NULL DEFAULT '%s',
 		updated_by BIGINT NOT NULL,
-		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-	);`, defaultOptionsLiteral)
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);`, strings.ReplaceAll(defaultOptionsJSON, "'", "''"))
 
 	if _, err := db.Exec(gyroskopTable); err != nil {
-		return err
-	}
-
-	if _, err := db.Exec(fmt.Sprintf(
-		"ALTER TABLE gyroskops ALTER COLUMN food_options SET DEFAULT %s::jsonb",
-		defaultOptionsLiteral,
-	)); err != nil {
 		return err
 	}
 
@@ -151,13 +144,6 @@ func (db *DB) createTables() error {
 	}
 
 	if _, err := db.Exec(chatDefaultsTable); err != nil {
-		return err
-	}
-
-	if _, err := db.Exec(fmt.Sprintf(
-		"ALTER TABLE chat_defaults ALTER COLUMN food_options SET DEFAULT %s::jsonb",
-		defaultOptionsLiteral,
-	)); err != nil {
 		return err
 	}
 
@@ -403,7 +389,7 @@ func (db *DB) GetOrdersByGyroskop(gyroskopID int) ([]Order, error) {
 // RemoveOrder removes an order (sets quantities to empty)
 func (db *DB) RemoveOrder(gyroskopID int, userID int64) error {
 	_, err := db.Exec(`
-		UPDATE orders SET quantities = '{}'::jsonb WHERE gyroskop_id = $1 AND user_id = $2`,
+		UPDATE orders SET quantities = '{}' WHERE gyroskop_id = $1 AND user_id = $2`,
 		gyroskopID, userID,
 	)
 	return err

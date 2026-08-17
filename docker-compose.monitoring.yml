@@ -4,42 +4,17 @@ version: '3.8'
 # This file demonstrates how to set up complete monitoring for the Gyroskop bot
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: gyroskop-postgres
-    environment:
-      POSTGRES_DB: gyroskop
-      POSTGRES_USER: gyroskop
-      POSTGRES_PASSWORD: gyroskop123
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U gyroskop -d gyroskop"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-
   gyroskop:
     build: .
     container_name: gyroskop-bot
     environment:
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_NAME=gyroskop
-      - POSTGRES_USER=gyroskop
-      - POSTGRES_PASSWORD=gyroskop123
-      - POSTGRES_SSLMODE=disable
+      - DATABASE_PATH=/data/gyroskop.db
       - METRICS_PORT=9090
+    volumes:
+      - gyroskop_data:/data
     ports:
       - "9090:9090"
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:9090/metrics || exit 1"]
@@ -83,6 +58,6 @@ services:
       - prometheus
 
 volumes:
-  postgres_data:
+  gyroskop_data:
   prometheus_data:
   grafana_data:

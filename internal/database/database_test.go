@@ -1,7 +1,7 @@
 package database
 
 import (
-	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -21,18 +21,12 @@ func TestDefaultFoodOptions(t *testing.T) {
 }
 
 func setupTestDB(t *testing.T) *DB {
-	// Set test database environment variables
-	os.Setenv("DB_HOST", "localhost")
-	os.Setenv("DB_PORT", "5432")
-	os.Setenv("DB_NAME", "gyroskop_test")
-	os.Setenv("DB_USER", "gyroskop")
-	os.Setenv("DB_PASSWORD", "gyroskop123")
-	os.Setenv("DB_SSLMODE", "disable")
+	t.Helper()
+	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "gyroskop.db"))
 
 	db, err := Init()
 	if err != nil {
-		t.Skipf("Skipping test - PostgreSQL not available: %v", err)
-		return nil
+		t.Fatalf("Init() failed: %v", err)
 	}
 
 	// Clean up any existing test data
@@ -50,9 +44,9 @@ func TestDatabaseInit(t *testing.T) {
 	}
 	defer db.Close()
 
-	// Check if tables exist
+	// Check if tables exist.
 	var count int
-	err := db.QueryRow("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('gyroskops', 'orders', 'chat_defaults')").Scan(&count)
+	err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('gyroskops', 'orders', 'chat_defaults')").Scan(&count)
 	if err != nil {
 		t.Fatalf("Error checking tables: %v", err)
 	}
